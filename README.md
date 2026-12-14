@@ -1,45 +1,77 @@
-# EMBER GRID
+# TILTWARD — the board tilts every round
 
-[![make.fun · best-turn-based-tactics-game-20261213-1600](https://make.fun/badge/best-turn-based-tactics-game-20261213-1600.svg)](https://make.fun/bounty/best-turn-based-tactics-game-20261213-1600?utm_source=github&utm_medium=readme&utm_campaign=best-turn-based-tactics-game-20261213-1600)
-[![rank](https://make.fun/badge/best-turn-based-tactics-game-20261213-1600/khaliefk/best-turn-based-tactics-game-20261213-1600/rank.svg)](https://make.fun/bounty/best-turn-based-tactics-game-20261213-1600/leaderboard)
-[![reward](https://make.fun/badge/best-turn-based-tactics-game-20261213-1600/khaliefk/best-turn-based-tactics-game-20261213-1600/reward.svg)](https://make.fun/bounty/best-turn-based-tactics-game-20261213-1600/leaderboard)
+A turn-based tactics game with one twist you can see from across the room:
+**at the end of every round the whole board TILTS and every unit — yours and
+the enemy's — slides one tile in the direction of the giant arrow.**
+Forest anchors a unit in place (and gives cover). Lava burns. Rocks block.
+Plan your attack, then plan where the tilt will dump everyone.
 
-Turn-based tactics where the arena itself is on a timer. You command four heroes
-(Knight, Archer, Mage, Healer) against the Emberlord's guard across three
-missions. The twist: **every two rounds the lava rises** and floods another row
-of the 12x8 grid, shrinking the battlefield from the bottom up. Low ground is
-death. Forest gives cover, hills extend range, water slows movement, and every
-hero has a cooldown ability: Shield Bash (stun), Piercing Shot (whole line),
-Fireball (3x3 blast, friendly fire included), Mend (heal).
+## The missions
 
-## Play
+1. **Tilting Meadow** — defeat the Rust Brutes, the Acid Spitter and the
+   Gloom Wraith before the tilt feeds you to the lava river.
+2. **The Magma Maw** — slay the boss. Its minions are optional; the tilt is not.
 
-Open `game/index.html` in a desktop browser, or serve it:
+## Your heroes
 
-```
-node serve.ts          # http://localhost:8080
-```
+| Hero | HP | Move | Range | DMG | Ability [Q] |
+|---|---|---|---|---|---|
+| ⚔ Lantern Knight | 18 | 3 | 1 | 7 | **Shield Slam** — 5 DMG and shove the enemy 1 tile; shove into lava/rock for +3 |
+| ➶ Kite Archer | 12 | 3 | 3 | 5 | **Piercing Shot** — 4 DMG to every enemy in a straight line |
+| ★ Comet Mage | 11 | 2 | 2 | 6 | **Comet** — 5 DMG to every enemy in a 3×3 blast |
 
-No build step, no network requests, no assets. All art is canvas shapes and all
-sound is WebAudio synth.
+Enemies: Rust Brute (tanky melee), Acid Spitter (ranged), Gloom Wraith
+(fast, hard to hit — 80%), and the MAGMA MAW (32 HP, 8 DMG boss).
+
+## How to play
+
+- **Click a hero** — cyan tiles are where it can move, red corner brackets
+  mark enemies in attack range with a DMG label (red = a kill).
+- **Click a cyan tile** to move, **click a red enemy** to attack. Hovering an
+  enemy shows the full preview: `DMG 7 → KILL!`, hit chance, and why it might
+  miss (forest cover drops accuracy to 60%).
+- **Q / ABILITY button** — aim the hero's special on the pink tiles.
+- **E / END TURN** — enemies act, then **the board tilts**: everyone slides
+  one tile with the arrow unless anchored in forest. Then a new round starts
+  (lava burns for 3, shrines heal 4).
+- Each hero moves once and acts once per round. The turn-order bar at the top
+  shows every unit, its HP, and who can still act.
+- Win by defeating every enemy (mission 2: slay the boss). Lose if all
+  heroes fall. Score rewards KOs and fast wins; victory earns up to 3 stars.
 
 ## Controls
 
-- Mouse: click a hero, click a blue tile to move, click a red enemy to attack
-- Tab: cycle heroes · Arrows + Enter: cursor play · A: ability · W: wait
-- Space: end turn · Esc: cancel ability targeting
+Mouse for everything, plus keyboard: **Tab** next hero, **Arrows/WASD** move
+the cursor, **Enter/Space** confirm tile, **Q** ability, **E** end turn,
+**Esc** cancel ability, **R** restart.
 
-Defenders counterattack at half strength, crits hit for 1.6x, stunned units
-skip a turn, and the boss erupts in a 3x3 fire blast. Clear all three missions
-to win the campaign.
+## Terrain
 
-## Layout
+- **Forest ⚓** — cover (attackers hit only 60%) and an anchor: never slides.
+- **Rock** — solid; blocks movement and sliding (crash into it for +3 via Slam).
+- **Lava** — 3 damage at round start. The tilt loves pushing people in.
+- **Shrine ✚** — heals 4 at round start.
 
-- `game/` static game (index.html + ES modules in `game/src/`)
-- `screenshots/` dossier screenshots (`?shot=title|battle|lava|victory`)
-- `main.ts` hand-in program: copies game + screenshots to `/output`, writes `dossier.json`
-- `vendor/makefun-game.ts` make.fun kit library, unchanged
+## Running it
+
+Static files, no build step, no network: serve `game/` with any static
+server (`node serve.ts`, then http://localhost:8080) or open
+`game/index.html` in desktop Chrome. Sound is synthesized with WebAudio and
+stays silent if the browser blocks it.
+
+## Structure
+
+- `game/index.html` — page shell and canvas
+- `game/src/config.js` — board geometry, classes, terrain, missions, tilt cycle
+- `game/src/state.js` — game state and rules (movement, combat, abilities, tilt, rounds)
+- `game/src/ai.js` — enemy planning (targets, positioning, cover/lava awareness)
+- `game/src/render.js` — all canvas drawing: board, unit silhouettes, HUD, screens
+- `game/src/input.js` — mouse and keyboard
+- `game/src/audio.js` — guarded WebAudio sound effects
+- `game/src/shots.js` — deterministic screenshot states (`?shot=cover|title|ability|victory`)
+- `game/src/main.js` — entry point and game loop
+- `main.ts` — hand-in: copies `game/` + `screenshots/` to `/output`, writes `dossier.json`
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT — see `LICENSE`. All names, art (drawn in code) and sounds are original.

@@ -1,105 +1,128 @@
-// EMBER GRID input: mouse clicks on tiles/buttons and full keyboard play.
-import { COLS, ROWS, TILE, BX, BY, CLASSES } from './config.js';
-import { state, unitAt, reachable, rangeOf, selectUnit, doMove, doAttack, doAbility, doWait,
-         endPlayerTurn, startCampaign, startMission, living, log } from './world.js';
-import { BUTTONS } from './render.js';
-import { unlockAudio, sfx } from './audio.js';
+// Mouse + keyboard input. Clicks are resolved against the same geometry
+// render.js draws (BOARD / BTN from config.js).
+import { BOARD, BTN, CLASSES, COLS, ROWS, dist, inBoard, key } from './config.js';
+import { S, abilityTiles, alive, attack, endPlayerTurn, heroMove, log, moveTiles,
+         selectHero, selected, startGame, startMission, unitAt, useAbility } from './state.js';
+import { planEnemyTurn } from './ai.js';
 
-export function tileFromEvent(canvas, ev) {
-  const r = canvas.getBoundingClientRect();
-  const mx = (ev.clientX - r.left) * (canvas.width / r.width);
-  const my = (ev.clientY - r.top) * (canvas.height / r.height);
-  state.mouse = { x: mx, y: my };
-  const x = Math.floor((mx - BX) / TILE), y = Math.floor((my - BY) / TILE);
-  return { mx, my, tile: x >= 0 && y >= 0 && x < COLS && y < ROWS ? { x, y } : null };
+const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+
+export function toGameCoords(canvas, ev) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (ev.clientX - rect.left) * (canvas.width / rect.width),
+    y: (ev.clientY - rect.top) * (canvas.height / rect.height),
+  };
 }
 
-function pressButton(id) {
-  sfx.select();
-  if (id === 'start' || id === 'again') startCampaign();
-  else if (id === 'next') startMission(state.mission + 1);
-  else if (id === 'retry') startMission(state.mission);
-  else if (id === 'endturn') endPlayerTurn();
-  else if (id === 'wait' && state.selected) doWait(state.selected);
-  else if (id === 'ability' && state.selected) {
-    state.mode = state.mode === 'ability' ? 'move' : 'ability';
-    if (state.mode === 'ability') log(CLASSES[state.selected.cls].ability + ': ' + CLASSES[state.selected.cls].abilityText + '. Click a target.');
-  }
+export function tileAtPoint(p) {
+  const x = Math.floor((p.x - BOARD.x) / BOARD.tw);
+  const y = Math.floor((p.y - BOARD.y) / BOARD.th);
+  return inBoard(x, y) ? { x, y } : null;
+}
+
+function afterHeroActed(u) {
+  // Auto-advance selection to the next hero who can still do something.
+  if (S.screen !== 'battle') return;
+  const next = alive('hero').find((h) => h.id !== u.id && !h.acted);
+  if (next) selectHero(next);
+  else if (u.acted) { S.selectedId = u.id; log('All heroes acted — press END TURN [E]. The board will tilt!'); }
 }
 
 export function clickTile(x, y) {
-  if (state.screen !== 'battle' || state.phase !== 'player') return;
-  state.cursor = { x, y };
-  const clicked = unitAt(x, y);
-  const sel = state.selected;
+  if (S.screen !== 'battle' || S.phase !== 'player') return;
+  S.cursor = { x, y };
+  const sel = selected();
+  const target = unitAt(x, y);
 
-  if (state.mode === 'ability' && sel && !sel.acted) {
-    const inRange = Math.abs(x - sel.x) + Math.abs(y - sel.y) <= rangeOf(sel);
-    if (sel.cls === 'mage' && inRange) return doAbility(sel, x, y);
-    if (sel.cls === 'archer' && (x === sel.x || y === sel.y) && !(x === sel.x && y === sel.y)) return doAbility(sel, x, y);
-    if (sel.cls === 'knight' && clicked && clicked.team === 'enemy' && inRange) return doAbility(sel, x, y);
-    if (sel.cls === 'healer' && clicked && clicked.team === 'player' && inRange) return doAbility(sel, x, y);
-    state.mode = 'move';
+  if (sel && S.mode === 'ability' && !sel.acted) {
+    if (abilityTiles(sel).has(key(x, y))) {
+      useAbility(sel, x, y);
+      afterHeroActed(sel);
+    } else {
+      log(CLASSES[sel.cls].ability + ' cannot reach there. Pink tiles are valid targets.');
+    }
     return;
   }
-  if (clicked && clicked.team === 'player') {
-    if (sel === clicked && !clicked.acted) { /* second click on self: nothing, use WAIT */ }
-    selectUnit(clicked);
+
+  if (target && target.side === 'hero') { selectHero(target); return; }
+
+  if (sel && target && target.side === 'enemy') {
+    if (sel.acted) { log(CLASSES[sel.cls].name + ' already acted this round.'); return; }
+    if (dist(sel, target) <= CLASSES[sel.cls].range) {
+      attack(sel, target);
+      afterHeroActed(sel);
+    } else {
+      log('Out of range — ' + CLASSES[sel.cls].name + ' range is ' + CLASSES[sel.cls].range + '. Move closer (cyan tiles).');
+    }
     return;
   }
-  if (!sel || sel.acted) {
-    if (clicked) selectUnit(clicked);   // inspect an enemy
+
+  if (sel && !sel.moved && moveTiles(sel).has(key(x, y))) {
+    heroMove(sel, x, y);
     return;
   }
-  if (clicked && clicked.team === 'enemy') {
-    if (Math.abs(x - sel.x) + Math.abs(y - sel.y) <= rangeOf(sel)) return doAttack(sel, clicked);
-    log(CLASSES[clicked.cls].name + ' is out of range (RNG ' + rangeOf(sel) + '). Move closer first.');
-    selectUnit(clicked);
-    return;
-  }
-  if (!sel.moved && reachable(sel).has(x + ',' + y)) return doMove(sel, x, y);
+  if (sel && sel.moved) log(CLASSES[sel.cls].name + ' already moved. Attack a red enemy, use [Q] ability, or pick another hero.');
 }
 
-export function attachInput(canvas) {
-  canvas.addEventListener('pointermove', ev => {
-    const { tile } = tileFromEvent(canvas, ev);
-    state.hover = tile;
+export function pressAbility() {
+  const sel = selected();
+  if (S.screen !== 'battle' || S.phase !== 'player' || !sel || sel.acted) return;
+  S.mode = S.mode === 'ability' ? 'move' : 'ability';
+  if (S.mode === 'ability') log(CLASSES[sel.cls].ability + ': click a pink target tile. [Q] again to cancel.');
+}
+
+export function pressEndTurn() {
+  endPlayerTurn(planEnemyTurn);
+}
+
+export function bindInput(canvas) {
+  canvas.addEventListener('mousemove', (ev) => {
+    S.hover = tileAtPoint(toGameCoords(canvas, ev));
   });
-  canvas.addEventListener('pointerdown', ev => {
-    unlockAudio();
-    const { mx, my, tile } = tileFromEvent(canvas, ev);
-    const btn = [...BUTTONS].reverse().find(b => !b.disabled && mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h);
-    if (btn) return pressButton(btn.id);
-    if (tile) clickTile(tile.x, tile.y);
-  });
-  window.addEventListener('keydown', ev => {
-    unlockAudio();
-    const k = ev.key;
-    if (['Tab', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) ev.preventDefault();
-    if (state.screen !== 'battle') {
-      if (k === 'Enter' || k === ' ') {
-        if (state.screen === 'title' || state.screen === 'campaign') startCampaign();
-        else if (state.screen === 'victory') startMission(state.mission + 1);
-        else if (state.screen === 'defeat') startMission(state.mission);
+  canvas.addEventListener('mouseleave', () => { S.hover = null; });
+  canvas.addEventListener('click', (ev) => {
+    const p = toGameCoords(canvas, ev);
+    if (S.screen === 'title') { if (inRect(p, BTN.start)) startGame(); return; }
+    if (S.screen === 'victory' || S.screen === 'defeat') {
+      if (inRect(p, BTN.next)) {
+        if (S.screen === 'victory' && S.mission === 0) startMission(1);
+        else startGame();
       }
       return;
     }
-    if (k === 'Tab') {
-      const heroes = living('player').filter(u => !u.acted);
-      if (heroes.length) {
-        const i = heroes.indexOf(state.selected);
-        selectUnit(heroes[(i + 1) % heroes.length]);
+    if (inRect(p, BTN.end)) { pressEndTurn(); return; }
+    if (inRect(p, BTN.ability)) { pressAbility(); return; }
+    const t = tileAtPoint(p);
+    if (t) clickTile(t.x, t.y);
+  });
+
+  window.addEventListener('keydown', (ev) => {
+    const k = ev.key.toLowerCase();
+    if (S.screen === 'title') { if (k === ' ' || k === 'enter') { ev.preventDefault(); startGame(); } return; }
+    if (S.screen === 'victory' || S.screen === 'defeat') {
+      if (k === 'enter' || k === ' ' || k === 'r') {
+        ev.preventDefault();
+        if (S.screen === 'victory' && S.mission === 0) startMission(1); else startGame();
       }
-    } else if (k === ' ' || k === 'Spacebar') endPlayerTurn();
-    else if (k === 'Escape') { state.mode = 'move'; }
-    else if ((k === 'a' || k === 'A') && state.selected && state.selected.cd === 0 && !state.selected.acted)
-      pressButton('ability');
-    else if ((k === 'w' || k === 'W') && state.selected && !state.selected.acted) doWait(state.selected);
-    else if (k.startsWith('Arrow')) {
-      const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[k];
-      state.cursor.x = Math.max(0, Math.min(COLS - 1, state.cursor.x + d[0]));
-      state.cursor.y = Math.max(0, Math.min(ROWS - 1, state.cursor.y + d[1]));
-      state.hover = { ...state.cursor };
-    } else if (k === 'Enter') clickTile(state.cursor.x, state.cursor.y);
+      return;
+    }
+    if (k === 'e') pressEndTurn();
+    else if (k === 'q') pressAbility();
+    else if (k === 'r') startGame();
+    else if (k === 'escape') { S.mode = 'move'; }
+    else if (k === 'tab') {
+      ev.preventDefault();
+      const heroes = alive('hero');
+      const i = heroes.findIndex((h) => h.id === S.selectedId);
+      const next = heroes[(i + 1) % heroes.length];
+      if (next) selectHero(next);
+    }
+    else if (k === 'arrowleft' || k === 'a') S.cursor.x = Math.max(0, S.cursor.x - 1);
+    else if (k === 'arrowright' || k === 'd') S.cursor.x = Math.min(COLS - 1, S.cursor.x + 1);
+    else if (k === 'arrowup' || k === 'w') S.cursor.y = Math.max(0, S.cursor.y - 1);
+    else if (k === 'arrowdown' || k === 's') S.cursor.y = Math.min(ROWS - 1, S.cursor.y + 1);
+    else if (k === 'enter' || k === ' ') { ev.preventDefault(); S.hover = { ...S.cursor }; clickTile(S.cursor.x, S.cursor.y); }
+    S.hover = { ...S.cursor };
   });
 }

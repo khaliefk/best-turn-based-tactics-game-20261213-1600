@@ -1,5 +1,5 @@
-// Tiny static server for game/ (Node 22+, standard library only).
-// Run: node serve.ts [--port 8080]  then open http://localhost:8080
+// Tiny static server for local play: `node serve.ts [--port 8080]`
+// then open http://localhost:8080 — serves game/ only, nothing outside it.
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -19,6 +19,7 @@ const MIME: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
 };
@@ -26,21 +27,33 @@ const MIME: Record<string, string> = {
 createServer((request, response) => {
   const url = new URL(request.url ?? '/', 'http://localhost');
   let pathname: string;
-  try { pathname = decodeURIComponent(url.pathname); }
-  catch { response.writeHead(400).end('bad request'); return; }
+  try {
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    response.writeHead(400).end('bad request');
+    return;
+  }
   if (pathname.endsWith('/')) pathname += 'index.html';
   const file = resolve(join(root, normalize(pathname)));
-  if (file !== root && !file.startsWith(root + sep)) { response.writeHead(403).end('forbidden'); return; }
+  if (file !== root && !file.startsWith(root + sep)) {
+    response.writeHead(403).end('forbidden');
+    return;
+  }
   let size: number;
   try {
     const stats = statSync(file);
     if (!stats.isFile()) throw new Error('not a file');
     size = stats.size;
-  } catch { response.writeHead(404).end('not found'); return; }
+  } catch {
+    response.writeHead(404).end('not found');
+    return;
+  }
   response.writeHead(200, {
     'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
     'content-length': size,
     'cache-control': 'no-store',
   });
   createReadStream(file).pipe(response);
-}).listen(port, '127.0.0.1', () => console.log('EMBER GRID is on http://localhost:' + port));
+}).listen(port, '127.0.0.1', () => {
+  console.log('TILTWARD is on http://localhost:' + port);
+});
